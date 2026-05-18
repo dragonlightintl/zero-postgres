@@ -1,0 +1,168 @@
+// connection.0 — PostgreSQL connection lifecycle.
+//
+// All functions are prefixed with "pg" to avoid collisions in the flat
+// import namespace (Zero's `use module` brings symbols in unqualified).
+//
+// Connection holds the opaque PGconn* as a usize. A handle of 0 is null.
+//
+// TODO: verify C interop syntax against compiler — all libpq.PQ* calls
+// are SKELETON pending verification of FFI call form and type mapping
+// for pointer returns from C functions.
+
+use ffi
+
+extern c "vendor/include/libpq-fe-stub.h" as libpq
+
+// PgConnection holds the opaque PGconn* as a usize.
+// handle == 0 means null/invalid.
+shape PgConnection {
+    handle: usize
+}
+
+// PgConnectResult wraps either a live connection or an error string.
+choice PgConnectResult {
+    connected: PgConnection,
+    failed: String
+}
+
+// OP-001: pgConnect — open a new PostgreSQL connection.
+// Guard: conninfo must be non-empty (EC-010).
+// Postcondition: on .connected, handle != 0 and PQstatus == CONNECTION_OK.
+// Postcondition: on .failed, libpq error message is returned, no leak.
+//
+// TODO: verify C interop syntax against compiler — PQconnectdb(conninfo)
+// returns PGconn* (mapped to usize). String->const char* mapping unverified.
+fun pgConnect(conninfo: String) -> PgConnectResult {
+    // SKELETON: let handle = libpq.PQconnectdb(conninfo)
+    // SKELETON: let status = libpq.PQstatus(handle)
+    // SKELETON: if pgConnStatusFromInt(status) == ConnStatus.bad {
+    // SKELETON:     return PgConnectResult.failed(libpq.PQerrorMessage(handle))
+    // SKELETON: }
+    // SKELETON: return PgConnectResult.connected(PgConnection { handle: handle })
+    let handle: usize = 0
+    if handle == 0 {
+        return PgConnectResult.failed("pgConnect skeleton: FFI call not yet wired")
+    }
+    return PgConnectResult.connected(PgConnection { handle: handle })
+}
+
+// OP-002: pgStatus — check whether connection reports CONNECTION_OK.
+// Guard: null handle (handle == 0) returns false immediately (EC-002).
+fun pgStatus(conn: ref<PgConnection>) -> Bool {
+    if conn.handle == 0 { return false }
+    // SKELETON: let code = libpq.PQstatus(conn.handle)
+    // SKELETON: return pgConnStatusFromInt(code) == ConnStatus.ok
+    return false
+}
+
+// OP-003: pgErrorMessage — retrieve last error string from the connection.
+// Guard: null handle returns synthetic diagnostic "null connection handle" (EC-003).
+fun pgErrorMessage(conn: ref<PgConnection>) -> String {
+    if conn.handle == 0 { return "null connection handle" }
+    // SKELETON: return libpq.PQerrorMessage(conn.handle)
+    return "skeleton: pgErrorMessage not yet wired"
+}
+
+// OP-004: pgClose — terminate connection and zero the handle.
+// Guard: null handle (handle == 0) is a no-op — prevents double-free (EC-004).
+// Postcondition: conn.handle == 0 after call.
+fun pgClose(conn: mutref<PgConnection>) -> Void {
+    if conn.handle == 0 { return }
+    // SKELETON: libpq.PQfinish(conn.handle)
+    conn.handle = 0
+}
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
+
+// --- OP-002 pgStatus: basic branch coverage ---
+
+test "OP-002 pgStatus returns false for null handle" {
+    let conn = PgConnection { handle: 0 }
+    expect(pgStatus(&conn) == false)
+}
+
+test "OP-002 pgStatus returns false for skeleton non-zero handle" {
+    let conn = PgConnection { handle: 1 }
+    expect(pgStatus(&conn) == false)
+}
+
+// --- OP-002 pgStatus: null handle invariant ---
+// Property: Invariant — pgStatus always returns false for handle == 0.
+
+test "OP-002 pgStatus invariant: null handle always false" {
+    let conn = PgConnection { handle: 0 }
+    expect(pgStatus(&conn) == false)
+    expect(pgStatus(&conn) == false)
+}
+
+// --- OP-002 pgStatus: metamorphic ---
+// Property: Metamorphic — any two distinct non-zero handles both return false in skeleton mode.
+test "OP-002 pgStatus metamorphic: different handles same false result in skeleton" {
+    let conn1 = PgConnection { handle: 1 }
+    let conn2 = PgConnection { handle: 100 }
+    let r1 = pgStatus(&conn1)
+    let r2 = pgStatus(&conn2)
+    expect(r1 == r2)
+    expect(r1 == false)
+}
+
+// --- OP-003 pgErrorMessage: basic branch coverage ---
+
+test "OP-003 pgErrorMessage returns null connection handle message for null handle" {
+    let conn = PgConnection { handle: 0 }
+    let msg = pgErrorMessage(&conn)
+    expect(msg == "null connection handle")
+}
+
+test "OP-003 pgErrorMessage returns skeleton message for non-zero handle" {
+    let conn = PgConnection { handle: 1 }
+    let msg = pgErrorMessage(&conn)
+    expect(msg == "skeleton: pgErrorMessage not yet wired")
+}
+
+// --- OP-003 pgErrorMessage: idempotence ---
+// Property: Idempotent — calling twice with same conn gives same result.
+
+test "OP-003 pgErrorMessage idempotent: null handle" {
+    let conn = PgConnection { handle: 0 }
+    let m1 = pgErrorMessage(&conn)
+    let m2 = pgErrorMessage(&conn)
+    expect(m1 == m2)
+    expect(m1 == "null connection handle")
+}
+
+// --- OP-004 pgClose: basic branch coverage ---
+
+test "OP-004 pgClose is no-op for null handle" {
+    let mut conn = PgConnection { handle: 0 }
+    pgClose(&mut conn)
+    expect(conn.handle == 0)
+}
+
+test "OP-004 pgClose zeroes handle after close" {
+    let mut conn = PgConnection { handle: 1 }
+    pgClose(&mut conn)
+    expect(conn.handle == 0)
+}
+
+// --- OP-004 pgClose: boundary tests ---
+// Property: Boundary — only exactly zero handle is a no-op; any non-zero handle is zeroed.
+
+test "OP-004 pgClose boundary: handle 0 stays 0 after close" {
+    let mut conn = PgConnection { handle: 0 }
+    pgClose(&mut conn)
+    expect(conn.handle == 0)
+}
+
+test "OP-004 pgClose boundary: handle 1 is zeroed after close" {
+    let mut conn = PgConnection { handle: 1 }
+    pgClose(&mut conn)
+    expect(conn.handle == 0)
+}
+
+test "OP-004 pgClose idempotent: double close leaves handle at 0" {
+    let mut conn = PgConnection { handle: 1 }
+    pgClose(&mut conn)
+    pgClose(&mut conn)
+    expect(conn.handle == 0)
+}

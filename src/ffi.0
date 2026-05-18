@@ -1,0 +1,190 @@
+// ffi.0 — Raw C extern declarations for libpq.
+//
+// Imports the libpq stub header. The "libpq" alias makes the typed C model
+// available to the compiler. All libpq handles (PGconn*, PGresult*) are
+// opaque pointers; Zero represents them as usize (pointer-width integer).
+//
+// C functions are called via the alias: libpq.PQconnectdb(conninfo)
+// TODO: verify C interop syntax against compiler — the exact call form for
+// C functions through an extern c alias is unverified at skeleton stage.
+//
+// Invariant 7: this module contains no public functions. All public API
+// lives in connection.0, query.0, and params.0.
+
+extern c "vendor/include/libpq-fe-stub.h" as libpq
+
+// ConnStatus mirrors libpq ConnStatusType.
+// CONNECTION_OK = 0, CONNECTION_BAD = 1
+enum ConnStatus {
+    ok,
+    bad
+}
+
+// ExecStatus mirrors libpq ExecStatusType (subset).
+// PGRES_COMMAND_OK = 1, PGRES_TUPLES_OK = 2, PGRES_FATAL_ERROR = 7
+enum ExecStatus {
+    commandOk,
+    tuplesOk,
+    fatalError,
+    other
+}
+
+// OP-002: pgStatus helper — maps libpq integer connection status to ConnStatus.
+// Non-zero codes are all treated as bad (libpq only defines 0=ok, 1=bad;
+// anything else is not CONNECTION_OK by definition).
+fun pgConnStatusFromInt(code: i32) -> ConnStatus {
+    if code == 0 { return ConnStatus.ok }
+    return ConnStatus.bad
+}
+
+// OP-005: pgExec helper — maps libpq integer exec status to ExecStatus.
+// Codes: 1=commandOk, 2=tuplesOk, 7=fatalError, all others=other.
+fun pgExecStatusFromInt(code: i32) -> ExecStatus {
+    if code == 1 { return ExecStatus.commandOk }
+    if code == 2 { return ExecStatus.tuplesOk }
+    if code == 7 { return ExecStatus.fatalError }
+    return ExecStatus.other
+}
+
+// ── Tests ─────────────────────────────────────────────────────────────────────
+
+// --- OP-002 pgConnStatusFromInt: basic mapping ---
+
+test "OP-002 pgConnStatusFromInt maps 0 to ok" {
+    let status = pgConnStatusFromInt(0)
+    expect(status == ConnStatus.ok)
+}
+
+test "OP-002 pgConnStatusFromInt maps 1 to bad" {
+    let status = pgConnStatusFromInt(1)
+    expect(status == ConnStatus.bad)
+}
+
+test "OP-002 pgConnStatusFromInt maps any other value to bad" {
+    let status = pgConnStatusFromInt(99)
+    expect(status == ConnStatus.bad)
+}
+
+// --- OP-002 pgConnStatusFromInt: invariant — all non-zero codes map to bad ---
+// Property: Invariant — for all non-zero codes, pgConnStatusFromInt returns bad.
+
+test "OP-002 pgConnStatusFromInt invariant: all positive codes map to bad" {
+    let mut code: i32 = 1
+    let mut passed: Bool = true
+    while code < 200 {
+        if pgConnStatusFromInt(code) != ConnStatus.bad { passed = false }
+        code = code + 1
+    }
+    expect(passed)
+}
+
+test "OP-002 pgConnStatusFromInt invariant: negative codes map to bad" {
+    let mut code: i32 = 0 - 50
+    let mut passed: Bool = true
+    while code < 0 {
+        if pgConnStatusFromInt(code) != ConnStatus.bad { passed = false }
+        code = code + 1
+    }
+    expect(passed)
+}
+
+// --- OP-002 pgConnStatusFromInt: idempotence ---
+// Property: Idempotent — calling with the same code always returns the same result.
+
+test "OP-002 pgConnStatusFromInt idempotent: ok code" {
+    let s1 = pgConnStatusFromInt(0)
+    let s2 = pgConnStatusFromInt(0)
+    expect(s1 == s2)
+    expect(s1 == ConnStatus.ok)
+}
+
+test "OP-002 pgConnStatusFromInt idempotent: bad code" {
+    let s1 = pgConnStatusFromInt(1)
+    let s2 = pgConnStatusFromInt(1)
+    expect(s1 == s2)
+    expect(s1 == ConnStatus.bad)
+}
+
+// --- OP-005 pgExecStatusFromInt: basic mapping ---
+
+test "OP-005 pgExecStatusFromInt maps 1 to commandOk" {
+    let status = pgExecStatusFromInt(1)
+    expect(status == ExecStatus.commandOk)
+}
+
+test "OP-005 pgExecStatusFromInt maps 2 to tuplesOk" {
+    let status = pgExecStatusFromInt(2)
+    expect(status == ExecStatus.tuplesOk)
+}
+
+test "OP-005 pgExecStatusFromInt maps 7 to fatalError" {
+    let status = pgExecStatusFromInt(7)
+    expect(status == ExecStatus.fatalError)
+}
+
+test "OP-005 pgExecStatusFromInt maps 0 to other" {
+    let status = pgExecStatusFromInt(0)
+    expect(status == ExecStatus.other)
+}
+
+test "OP-005 pgExecStatusFromInt maps 99 to other" {
+    let status = pgExecStatusFromInt(99)
+    expect(status == ExecStatus.other)
+}
+
+// --- OP-005 pgExecStatusFromInt: generative sweep — unmapped codes return other ---
+// Property: Generative — any code that is not 1, 2, or 7 maps to ExecStatus.other.
+
+test "OP-005 pgExecStatusFromInt generative: all unmapped codes in range return other" {
+    let mut code: i32 = 0 - 50
+    let mut passed: Bool = true
+    while code < 100 {
+        if code != 1 {
+            if code != 2 {
+                if code != 7 {
+                    if pgExecStatusFromInt(code) != ExecStatus.other {
+                        passed = false
+                    }
+                }
+            }
+        }
+        code = code + 1
+    }
+    expect(passed)
+}
+
+// --- OP-005 pgExecStatusFromInt: idempotence ---
+// Property: Idempotent — same input always produces same output.
+
+test "OP-005 pgExecStatusFromInt idempotent: commandOk code" {
+    let s1 = pgExecStatusFromInt(1)
+    let s2 = pgExecStatusFromInt(1)
+    expect(s1 == s2)
+    expect(s1 == ExecStatus.commandOk)
+}
+
+test "OP-005 pgExecStatusFromInt idempotent: other code" {
+    let s1 = pgExecStatusFromInt(42)
+    let s2 = pgExecStatusFromInt(42)
+    expect(s1 == s2)
+    expect(s1 == ExecStatus.other)
+}
+
+// --- OP-005 pgExecStatusFromInt: boundary tests ---
+// Property: Boundary — codes adjacent to mapped values fall through to other.
+
+test "OP-005 pgExecStatusFromInt boundary: code 0 is other" {
+    expect(pgExecStatusFromInt(0) == ExecStatus.other)
+}
+
+test "OP-005 pgExecStatusFromInt boundary: code 3 is other (adjacent to tuplesOk)" {
+    expect(pgExecStatusFromInt(3) == ExecStatus.other)
+}
+
+test "OP-005 pgExecStatusFromInt boundary: code 6 is other (adjacent below fatalError)" {
+    expect(pgExecStatusFromInt(6) == ExecStatus.other)
+}
+
+test "OP-005 pgExecStatusFromInt boundary: code 8 is other (adjacent above fatalError)" {
+    expect(pgExecStatusFromInt(8) == ExecStatus.other)
+}

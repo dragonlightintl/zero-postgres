@@ -1,0 +1,84 @@
+// main.0 — zero-postgres demo entry point.
+//
+// Demonstrates the intended API surface:
+//   1. OP-001: Open a connection with a conninfo string
+//   2. OP-005: Execute a simple query
+//   3. OP-007/OP-008/OP-009: Iterate rows and print column names and values
+//   4. OP-004/OP-010: Clean up connection and result
+//
+// All local module symbols are in flat scope (Zero's `use` is unqualified).
+// Functions are prefixed pg* to avoid collisions across modules.
+//
+// This is a skeleton. FFI calls are not yet wired in connection.0 and
+// query.0. Once C interop syntax is verified against the compiler, replace
+// the SKELETON sections in those modules and this demo produces real output.
+
+use ffi
+use connection
+use query
+
+// OP-001/OP-004: pgRunDemo entry — connect, exercise the API, close cleanly.
+pub fun main(world: World) -> Void raises {
+    let conninfo = "host=localhost dbname=zerodb user=zero password=zero"
+    let result = pgConnect(conninfo)
+    match result {
+        .connected => conn {
+            check world.out.write("postgres: connected\n")
+            let mut live = conn
+            check pgRunDemo(world, &mut live)
+            pgClose(&mut live)
+        }
+        .failed => msg {
+            check world.out.write("postgres: connection failed (expected in skeleton mode)\n")
+            check world.out.write(msg)
+            check world.out.write("\n")
+        }
+    }
+}
+
+// OP-005/OP-010: pgRunDemo — execute a query and print result, then clear.
+// Guard: uses pgExec null-handle guard internally (EC-001).
+fun pgRunDemo(world: World, conn: mutref<PgConnection>) -> Void raises {
+    let exec_result = pgExec(conn, "SELECT 1 AS answer, 'zero' AS lang")
+    match exec_result {
+        .rows => qr {
+            check world.out.write("postgres: query ok\n")
+            let mut live_qr = qr
+            check pgPrintResult(world, &live_qr)
+            pgClear(&mut live_qr)
+        }
+        .failed => msg {
+            check world.out.write("postgres: query failed\n")
+            check world.out.write(msg)
+            check world.out.write("\n")
+        }
+    }
+}
+
+// OP-007/OP-008/OP-009: pgPrintResult — iterate columns and rows, print each value.
+// Uses pgFieldCount, pgRowCount, pgFieldName, pgGetValue — all with guard clauses
+// inside the called functions (EC-006, EC-007).
+fun pgPrintResult(world: World, qr: ref<PgQueryResult>) -> Void raises {
+    let nc = pgFieldCount(qr)
+    let nr = pgRowCount(qr)
+    let mut col: i32 = 0
+    while col < nc {
+        let name = pgFieldName(qr, col)
+        check world.out.write(name)
+        check world.out.write("\t")
+        col = col + 1
+    }
+    check world.out.write("\n")
+    let mut row: i32 = 0
+    while row < nr {
+        let mut col2: i32 = 0
+        while col2 < nc {
+            let val = pgGetValue(qr, row, col2)
+            check world.out.write(val)
+            check world.out.write("\t")
+            col2 = col2 + 1
+        }
+        check world.out.write("\n")
+        row = row + 1
+    }
+}

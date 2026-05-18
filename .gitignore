@@ -1,0 +1,5 @@
+# Zero compiler artifacts
+.zero/
+
+# macOS
+.DS_Store

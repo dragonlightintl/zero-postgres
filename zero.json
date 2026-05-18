@@ -1,0 +1,16 @@
+{
+  "package": { "name": "zero-postgres", "version": "0.1.0" },
+  "targets": { "cli": { "kind": "exe", "main": "src/main.0" } },
+  "c": {
+    "libs": {
+      "libpq": {
+        "headers": ["vendor/include/libpq-fe-stub.h"],
+        "include": ["vendor/include"],
+        "lib": [],
+        "link": ["pq"],
+        "mode": "dynamic",
+        "pkg_config": "libpq"
+      }
+    }
+  }
+}
