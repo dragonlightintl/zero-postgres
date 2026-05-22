@@ -1,0 +1,364 @@
+// integration_test.0 — Standalone integration test for zero-postgres public API.
+//
+// Exercises all 15 public symbols across 4 phases. Prints [PASS]/[FAIL] per
+// assertion. In skeleton mode (FFI not wired) expects 5/21 to pass (Phase 3
+// only — all pure Zero guard logic, no libpq calls).
+//
+// Run with: zero run --target integration-test
+
+use connection
+use query
+
+// ── Utility helpers ────────────────────────────────────────────────────────────
+
+// Counter — mutable accumulator for pass/total tracking.
+shape Counter {
+    passed: i32,
+    total: i32
+}
+
+// digitToString — maps a single digit 0-9 to its string representation.
+fun digitToString(d: i32) -> String {
+    if d == 0 { return "0" }
+    if d == 1 { return "1" }
+    if d == 2 { return "2" }
+    if d == 3 { return "3" }
+    if d == 4 { return "4" }
+    if d == 5 { return "5" }
+    if d == 6 { return "6" }
+    if d == 7 { return "7" }
+    if d == 8 { return "8" }
+    if d == 9 { return "9" }
+    return "?"
+}
+
+// printI32 — writes an i32 as decimal text to stdout. Handles 0-99.
+fun printI32(world: World, n: i32) -> Void raises {
+    if n < 0 {
+        check world.out.write("-")
+        let pos = 0 - n
+        check world.out.write(digitToString(pos))
+        return
+    }
+    if n >= 10 {
+        let tens = n / 10
+        let ones = n - (tens * 10)
+        check world.out.write(digitToString(tens))
+        check world.out.write(digitToString(ones))
+        return
+    }
+    check world.out.write(digitToString(n))
+}
+
+// reportPass — writes a [PASS] line for the given description.
+fun reportPass(world: World, desc: String) -> Void raises {
+    check world.out.write("[PASS] ")
+    check world.out.write(desc)
+    check world.out.write("\n")
+}
+
+// reportFail — writes a [FAIL] line for the given description.
+fun reportFail(world: World, desc: String) -> Void raises {
+    check world.out.write("[FAIL] ")
+    check world.out.write(desc)
+    check world.out.write("\n")
+}
+
+// ── Phase 1: Happy path ────────────────────────────────────────────────────────
+
+// phase1HappyExec — inner helper: exercises query API once connected.
+// Called only when pgConnect succeeds. Counts 9 assertions into ctr.
+fun phase1HappyExec(world: World, ctr: mutref<Counter>, live: mutref<PgConnection>) -> Void raises {
+    let er = pgExec(live, "SELECT 1 AS answer, 'zero' AS lang")
+    match er {
+        .rows => qr {
+            let mut live_qr = qr
+            ctr.total = ctr.total + 1
+            if pgRowCount(&live_qr) == 1 {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgRowCount == 1")
+            }
+            else {
+                check reportFail(world, "pgRowCount == 1")
+            }
+            ctr.total = ctr.total + 1
+            if pgFieldCount(&live_qr) == 2 {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgFieldCount == 2")
+            }
+            else {
+                check reportFail(world, "pgFieldCount == 2")
+            }
+            ctr.total = ctr.total + 1
+            if pgFieldName(&live_qr, 0) == "answer" {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgFieldName(0) == answer")
+            }
+            else {
+                check reportFail(world, "pgFieldName(0) == answer")
+            }
+            ctr.total = ctr.total + 1
+            if pgFieldName(&live_qr, 1) == "lang" {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgFieldName(1) == lang")
+            }
+            else {
+                check reportFail(world, "pgFieldName(1) == lang")
+            }
+            ctr.total = ctr.total + 1
+            if pgGetValue(&live_qr, 0, 0) == "1" {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgGetValue(0,0) == 1")
+            }
+            else {
+                check reportFail(world, "pgGetValue(0,0) == 1")
+            }
+            ctr.total = ctr.total + 1
+            if pgGetValue(&live_qr, 0, 1) == "zero" {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgGetValue(0,1) == zero")
+            }
+            else {
+                check reportFail(world, "pgGetValue(0,1) == zero")
+            }
+            ctr.total = ctr.total + 1
+            if pgIsNull(&live_qr, 0, 0) == false {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgIsNull(0,0) == false")
+            }
+            else {
+                check reportFail(world, "pgIsNull(0,0) == false")
+            }
+            pgClear(&mut live_qr)
+            ctr.total = ctr.total + 1
+            if live_qr.handle == 0 {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgClear zeroes handle")
+            }
+            else {
+                check reportFail(world, "pgClear zeroes handle")
+            }
+        }
+        .failed => msg {
+            check world.out.write("[FAIL] pgExec failed: ")
+            check world.out.write(msg)
+            check world.out.write("\n")
+            ctr.total = ctr.total + 8
+        }
+    }
+}
+
+// phase1 — exercises the full happy path: connect, query, iterate, clear, close.
+// Expects 11 assertions. All fail in skeleton mode (pgConnect returns .failed).
+fun phase1(world: World, ctr: mutref<Counter>) -> Void raises {
+    check world.out.write("--- Phase 1: Happy path ---\n")
+    let conninfo = "host=localhost dbname=zerodb user=zero password=zero"
+    let cr = pgConnect(conninfo)
+    ctr.total = ctr.total + 1
+    match cr {
+        .connected => conn {
+            let mut live = conn
+            ctr.passed = ctr.passed + 1
+            check reportPass(world, "pgConnect returns .connected")
+            ctr.total = ctr.total + 1
+            if pgStatus(&live) == true {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgStatus returns true after connect")
+            }
+            else {
+                check reportFail(world, "pgStatus returns true after connect")
+            }
+            check phase1HappyExec(world, ctr, &mut live)
+            pgClose(&mut live)
+            ctr.total = ctr.total + 1
+            if live.handle == 0 {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgClose zeroes handle")
+            }
+            else {
+                check reportFail(world, "pgClose zeroes handle")
+            }
+        }
+        .failed => msg {
+            check world.out.write("[FAIL] pgConnect failed (skeleton): ")
+            check world.out.write(msg)
+            check world.out.write("\n")
+            ctr.total = ctr.total + 10
+        }
+    }
+}
+
+// ── Phase 2: NULL handling ─────────────────────────────────────────────────────
+
+// phase2 — exercises NULL cell detection: pgIsNull and pgGetValue on a NULL cell.
+// Expects 2 assertions. Both fail in skeleton mode (pgConnect returns .failed).
+fun phase2(world: World, ctr: mutref<Counter>) -> Void raises {
+    check world.out.write("--- Phase 2: NULL handling ---\n")
+    let conninfo = "host=localhost dbname=zerodb user=zero password=zero"
+    let cr = pgConnect(conninfo)
+    match cr {
+        .connected => conn {
+            let mut live = conn
+            let er = pgExec(&live, "SELECT NULL AS empty")
+            match er {
+                .rows => qr {
+                    let mut live_qr = qr
+                    ctr.total = ctr.total + 1
+                    if pgIsNull(&live_qr, 0, 0) == true {
+                        ctr.passed = ctr.passed + 1
+                        check reportPass(world, "pgIsNull returns true for NULL cell")
+                    }
+                    else {
+                        check reportFail(world, "pgIsNull returns true for NULL cell")
+                    }
+                    ctr.total = ctr.total + 1
+                    if pgGetValue(&live_qr, 0, 0) == "" {
+                        ctr.passed = ctr.passed + 1
+                        check reportPass(world, "pgGetValue returns empty string for NULL cell")
+                    }
+                    else {
+                        check reportFail(world, "pgGetValue returns empty string for NULL cell")
+                    }
+                    pgClear(&mut live_qr)
+                }
+                .failed => msg {
+                    check world.out.write("[FAIL] pgExec failed: ")
+                    check world.out.write(msg)
+                    check world.out.write("\n")
+                    ctr.total = ctr.total + 2
+                }
+            }
+            pgClose(&mut live)
+        }
+        .failed => msg {
+            check world.out.write("[FAIL] pgConnect failed (skeleton): ")
+            check world.out.write(msg)
+            check world.out.write("\n")
+            ctr.total = ctr.total + 2
+        }
+    }
+}
+
+// ── Phase 3: Error paths ───────────────────────────────────────────────────────
+
+// phase3 — exercises guard clauses using null handles constructed directly.
+// All 5 assertions pass in skeleton mode (pure Zero guard logic, no FFI).
+fun phase3(world: World, ctr: mutref<Counter>) -> Void raises {
+    check world.out.write("--- Phase 3: Error paths ---\n")
+    let mut dead_conn = PgConnection { handle: 0 }
+    let er = pgExec(&dead_conn, "SELECT 1")
+    ctr.total = ctr.total + 1
+    match er {
+        .failed => msg {
+            ctr.passed = ctr.passed + 1
+            check reportPass(world, "pgExec on null handle returns .failed")
+        }
+        .rows => qr {
+            check reportFail(world, "pgExec on null handle returns .failed")
+        }
+    }
+    let mut dead_qr = PgQueryResult { handle: 0, nrows: 0, ncols: 0 }
+    ctr.total = ctr.total + 1
+    if pgGetValue(&dead_qr, 0, 0) == "" {
+        ctr.passed = ctr.passed + 1
+        check reportPass(world, "pgGetValue on null handle returns empty string")
+    }
+    else {
+        check reportFail(world, "pgGetValue on null handle returns empty string")
+    }
+    ctr.total = ctr.total + 1
+    if pgIsNull(&dead_qr, 0, 0) == true {
+        ctr.passed = ctr.passed + 1
+        check reportPass(world, "pgIsNull on null handle returns true")
+    }
+    else {
+        check reportFail(world, "pgIsNull on null handle returns true")
+    }
+    pgClose(&mut dead_conn)
+    ctr.total = ctr.total + 1
+    if dead_conn.handle == 0 {
+        ctr.passed = ctr.passed + 1
+        check reportPass(world, "pgClose double-close: handle stays 0")
+    }
+    else {
+        check reportFail(world, "pgClose double-close: handle stays 0")
+    }
+    pgClear(&mut dead_qr)
+    ctr.total = ctr.total + 1
+    if dead_qr.handle == 0 {
+        ctr.passed = ctr.passed + 1
+        check reportPass(world, "pgClear double-clear: handle stays 0")
+    }
+    else {
+        check reportFail(world, "pgClear double-clear: handle stays 0")
+    }
+}
+
+// ── Phase 4: Lifecycle proof ───────────────────────────────────────────────────
+
+// phase4 — proves connection lifecycle: status transitions and error message after close.
+// Expects 3 assertions. All fail in skeleton mode (pgConnect returns .failed).
+fun phase4(world: World, ctr: mutref<Counter>) -> Void raises {
+    check world.out.write("--- Phase 4: Lifecycle proof ---\n")
+    let conninfo = "host=localhost dbname=zerodb user=zero password=zero"
+    let cr = pgConnect(conninfo)
+    match cr {
+        .connected => conn {
+            let mut live = conn
+            ctr.total = ctr.total + 1
+            if pgStatus(&live) == true {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgStatus true before close")
+            }
+            else {
+                check reportFail(world, "pgStatus true before close")
+            }
+            pgClose(&mut live)
+            ctr.total = ctr.total + 1
+            if pgStatus(&live) == false {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgStatus false after close")
+            }
+            else {
+                check reportFail(world, "pgStatus false after close")
+            }
+            ctr.total = ctr.total + 1
+            if pgErrorMessage(&live) == "null connection handle" {
+                ctr.passed = ctr.passed + 1
+                check reportPass(world, "pgErrorMessage returns null connection handle after close")
+            }
+            else {
+                check reportFail(world, "pgErrorMessage returns null connection handle after close")
+            }
+        }
+        .failed => msg {
+            check world.out.write("[FAIL] pgConnect failed (skeleton): ")
+            check world.out.write(msg)
+            check world.out.write("\n")
+            ctr.total = ctr.total + 3
+        }
+    }
+}
+
+// ── Entry point ────────────────────────────────────────────────────────────────
+
+// main — runs all 4 integration test phases and prints a summary.
+pub fun main(world: World) -> Void raises {
+    check world.out.write("zero-postgres integration test\n")
+    check world.out.write("==============================\n\n")
+    let mut ctr = Counter { passed: 0, total: 0 }
+    check phase1(world, &mut ctr)
+    check world.out.write("\n")
+    check phase2(world, &mut ctr)
+    check world.out.write("\n")
+    check phase3(world, &mut ctr)
+    check world.out.write("\n")
+    check phase4(world, &mut ctr)
+    check world.out.write("\n")
+    check world.out.write("==============================\n")
+    check world.out.write("Results: ")
+    check printI32(world, ctr.passed)
+    check world.out.write("/")
+    check printI32(world, ctr.total)
+    check world.out.write(" passed\n")
+}

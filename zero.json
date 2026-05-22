@@ -1,6 +1,9 @@
 {
   "package": { "name": "zero-postgres", "version": "0.1.0" },
-  "targets": { "cli": { "kind": "exe", "main": "src/main.0" } },
+  "targets": {
+    "cli": { "kind": "exe", "main": "src/main.0" },
+    "integration-test": { "kind": "exe", "main": "examples/integration_test.0" }
+  },
   "c": {
     "libs": {
       "libpq": {

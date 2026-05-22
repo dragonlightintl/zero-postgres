@@ -4,10 +4,6 @@
 // import namespace (Zero's `use module` brings symbols in unqualified).
 //
 // Connection holds the opaque PGconn* as a usize. A handle of 0 is null.
-//
-// TODO: verify C interop syntax against compiler — all libpq.PQ* calls
-// are SKELETON pending verification of FFI call form and type mapping
-// for pointer returns from C functions.
 
 use ffi
 
@@ -29,19 +25,16 @@ choice PgConnectResult {
 // Guard: conninfo must be non-empty (EC-010).
 // Postcondition: on .connected, handle != 0 and PQstatus == CONNECTION_OK.
 // Postcondition: on .failed, libpq error message is returned, no leak.
-//
-// TODO: verify C interop syntax against compiler — PQconnectdb(conninfo)
-// returns PGconn* (mapped to usize). String->const char* mapping unverified.
 fun pgConnect(conninfo: String) -> PgConnectResult {
-    // SKELETON: let handle = libpq.PQconnectdb(conninfo)
-    // SKELETON: let status = libpq.PQstatus(handle)
-    // SKELETON: if pgConnStatusFromInt(status) == ConnStatus.bad {
-    // SKELETON:     return PgConnectResult.failed(libpq.PQerrorMessage(handle))
-    // SKELETON: }
-    // SKELETON: return PgConnectResult.connected(PgConnection { handle: handle })
-    let handle: usize = 0
+    let handle: usize = libpq.PQconnectdb(conninfo)
     if handle == 0 {
-        return PgConnectResult.failed("pgConnect skeleton: FFI call not yet wired")
+        return PgConnectResult.failed("pgConnect: PQconnectdb returned null")
+    }
+    let status: i32 = libpq.PQstatus(handle) as i32
+    if pgConnStatusFromInt(status) == ConnStatus.bad {
+        let msg: String = libpq.PQerrorMessage(handle)
+        libpq.PQfinish(handle)
+        return PgConnectResult.failed(msg)
     }
     return PgConnectResult.connected(PgConnection { handle: handle })
 }
@@ -50,17 +43,15 @@ fun pgConnect(conninfo: String) -> PgConnectResult {
 // Guard: null handle (handle == 0) returns false immediately (EC-002).
 fun pgStatus(conn: ref<PgConnection>) -> Bool {
     if conn.handle == 0 { return false }
-    // SKELETON: let code = libpq.PQstatus(conn.handle)
-    // SKELETON: return pgConnStatusFromInt(code) == ConnStatus.ok
-    return false
+    let code: i32 = libpq.PQstatus(conn.handle) as i32
+    return pgConnStatusFromInt(code) == ConnStatus.ok
 }
 
 // OP-003: pgErrorMessage — retrieve last error string from the connection.
 // Guard: null handle returns synthetic diagnostic "null connection handle" (EC-003).
 fun pgErrorMessage(conn: ref<PgConnection>) -> String {
     if conn.handle == 0 { return "null connection handle" }
-    // SKELETON: return libpq.PQerrorMessage(conn.handle)
-    return "skeleton: pgErrorMessage not yet wired"
+    return libpq.PQerrorMessage(conn.handle)
 }
 
 // OP-004: pgClose — terminate connection and zero the handle.
@@ -68,7 +59,7 @@ fun pgErrorMessage(conn: ref<PgConnection>) -> String {
 // Postcondition: conn.handle == 0 after call.
 fun pgClose(conn: mutref<PgConnection>) -> Void {
     if conn.handle == 0 { return }
-    // SKELETON: libpq.PQfinish(conn.handle)
+    libpq.PQfinish(conn.handle)
     conn.handle = 0
 }
 

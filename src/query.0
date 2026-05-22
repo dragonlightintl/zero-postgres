@@ -4,9 +4,6 @@
 // import namespace (Zero's `use module` brings symbols in unqualified).
 //
 // PgQueryResult holds the opaque PGresult* as a usize.
-//
-// TODO: verify C interop syntax against compiler — all libpq.PQ* calls
-// are SKELETON pending verification of FFI call form and type mapping.
 
 use ffi
 use connection
@@ -32,32 +29,29 @@ choice PgExecResult {
 // Guard: null PQexec result (libpq OOM) returns .failed (EC-011).
 // Postcondition: on .rows, handle != 0, nrows >= 0, ncols >= 0.
 // Postcondition: on .failed, intermediate PGresult is already cleared.
-//
-// TODO: verify C interop syntax — PQexec returns PGresult* (usize);
-// PQresultStatus returns an int; PQntuples/PQnfields return int.
 fun pgExec(conn: ref<PgConnection>, sql: String) -> PgExecResult {
     if conn.handle == 0 {
         return PgExecResult.failed("pgExec: null connection handle")
     }
-    // SKELETON: let rh = libpq.PQexec(conn.handle, sql)
-    // SKELETON: if rh == 0 {
-    // SKELETON:     return PgExecResult.failed(libpq.PQerrorMessage(conn.handle))
-    // SKELETON: }
-    // SKELETON: let sc = libpq.PQresultStatus(rh)
-    // SKELETON: let es = pgExecStatusFromInt(sc)
-    // SKELETON: if es == ExecStatus.fatalError || es == ExecStatus.other {
-    // SKELETON:     let msg = libpq.PQerrorMessage(conn.handle)
-    // SKELETON:     libpq.PQclear(rh)
-    // SKELETON:     return PgExecResult.failed(msg)
-    // SKELETON: }
-    // SKELETON: let nr = libpq.PQntuples(rh)
-    // SKELETON: let nc = libpq.PQnfields(rh)
-    // SKELETON: return PgExecResult.rows(PgQueryResult { handle: rh, nrows: nr, ncols: nc })
-    let rh: usize = 0
+    let rh: usize = libpq.PQexec(conn.handle, sql)
     if rh == 0 {
-        return PgExecResult.failed("pgExec skeleton: FFI call not yet wired")
+        return PgExecResult.failed(libpq.PQerrorMessage(conn.handle))
     }
-    return PgExecResult.rows(PgQueryResult { handle: rh, nrows: 0, ncols: 0 })
+    let sc: i32 = libpq.PQresultStatus(rh) as i32
+    let es = pgExecStatusFromInt(sc)
+    if es == ExecStatus.fatalError {
+        let msg: String = libpq.PQerrorMessage(conn.handle)
+        libpq.PQclear(rh)
+        return PgExecResult.failed(msg)
+    }
+    if es == ExecStatus.other {
+        let msg: String = libpq.PQerrorMessage(conn.handle)
+        libpq.PQclear(rh)
+        return PgExecResult.failed(msg)
+    }
+    let nr: i32 = libpq.PQntuples(rh)
+    let nc: i32 = libpq.PQnfields(rh)
+    return PgExecResult.rows(PgQueryResult { handle: rh, nrows: nr, ncols: nc })
 }
 
 // OP-009: pgRowCount — return the number of rows cached in the result.
@@ -84,8 +78,7 @@ fun pgGetValue(result: ref<PgQueryResult>, row: i32, col: i32) -> String {
     if col < 0 { return "" }
     if row >= result.nrows { return "" }
     if col >= result.ncols { return "" }
-    // SKELETON: return libpq.PQgetvalue(result.handle, row, col)
-    return "skeleton: pgGetValue not yet wired"
+    return libpq.PQgetvalue(result.handle, row, col)
 }
 
 // OP-008: pgFieldName — retrieve column name at index col.
@@ -96,8 +89,7 @@ fun pgFieldName(result: ref<PgQueryResult>, col: i32) -> String {
     if result.handle == 0 { return "" }
     if col < 0 { return "" }
     if col >= result.ncols { return "" }
-    // SKELETON: return libpq.PQfname(result.handle, col)
-    return "skeleton: pgFieldName not yet wired"
+    return libpq.PQfname(result.handle, col)
 }
 
 // OP-010: pgClear — free PGresult memory and zero all result fields.
@@ -105,7 +97,7 @@ fun pgFieldName(result: ref<PgQueryResult>, col: i32) -> String {
 // Postcondition: result.handle == 0, result.nrows == 0, result.ncols == 0.
 fun pgClear(result: mutref<PgQueryResult>) -> Void {
     if result.handle == 0 { return }
-    // SKELETON: libpq.PQclear(result.handle)
+    libpq.PQclear(result.handle)
     result.handle = 0
     result.nrows = 0
     result.ncols = 0
@@ -128,9 +120,8 @@ fun pgIsNull(result: ref<PgQueryResult>, row: i32, col: i32) -> Bool {
     if col < 0 { return true }
     if row >= result.nrows { return true }
     if col >= result.ncols { return true }
-    // SKELETON: let isnull = libpq.PQgetisnull(result.handle, row, col)
-    // SKELETON: return isnull == 1
-    return false
+    let isnull: i32 = libpq.PQgetisnull(result.handle, row, col)
+    return isnull == 1
 }
 
 // ── Guard clause helpers ───────────────────────────────────────────────────────
